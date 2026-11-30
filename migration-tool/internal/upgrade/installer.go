@@ -16,9 +16,10 @@ func (u *Upgrader) installV11() error {
 
 	ui.StepCompact(1, 3, "Downloading installer")
 	ui.Detail("Path", installerPath)
+	ui.Detail("Version", u.InstallerVersion())
 
 	downloadCmd := fmt.Sprintf("sh -c 'wget -q --show-progress %s -O %s && chmod +x %s'",
-		InstallerURL, installerPath, installerPath)
+		u.InstallerURL(), installerPath, installerPath)
 	output, err := u.executor.ExecuteCommandWithSudo(downloadCmd)
 	if err != nil {
 		ui.Error(fmt.Sprintf("Failed to download installer: %v", err))

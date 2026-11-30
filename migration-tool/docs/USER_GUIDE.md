@@ -158,6 +158,7 @@ sudo ./utmstack_migration_tool upgrade --config config.yaml
 | `--config`, `-c` | Path to the configuration file. Optional for local upgrades. | (none) |
 | `--data-file` | Custom name for the temporary backup file. | `utmstack-upgrade-YYYYMMDD-HHMMSS.yml` |
 | `--skip-agent-check` | Skip the `prepare-agents` verification. **Use with care.** | `false` |
+| `--installer-version` | UTMStack release tag to install (e.g. `v11.3.2`). Pinned by default because `releases/latest` currently points at V12. | `v11.3.2` |
 
 #### What it does
 

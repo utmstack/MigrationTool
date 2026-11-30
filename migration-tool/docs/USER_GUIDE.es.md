@@ -157,6 +157,7 @@ sudo ./utmstack_migration_tool upgrade --config config.yaml
 |------|-------------|---------|
 | `--config`, `-c` | Path al archivo de configuración. Opcional para upgrade local. | (ninguno) |
 | `--skip-agent-check` | Skipea la verificación de `prepare-agents`. **Cuidado.** | `false` |
+| `--installer-version` | Release tag de UTMStack a instalar (ej. `v11.3.2`). Fijo por defecto porque `releases/latest` apunta a V12. | `v11.3.2` |
 
 #### Qué hace
 

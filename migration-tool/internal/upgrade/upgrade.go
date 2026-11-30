@@ -16,7 +16,16 @@ import (
 )
 
 const (
-	InstallerURL         = "https://github.com/utmstack/UTMStack/releases/latest/download/installer"
+	// DefaultInstallerVersion is the UTMStack release the upgrade installs by
+	// default. It is pinned to the V11 line because this tool migrates V10 ->
+	// V11; releases/latest on the UTMStack repo currently points at V12 and
+	// would install the wrong major version.
+	DefaultInstallerVersion = "v11.3.2"
+
+	// InstallerURLFormat builds the UTMStack installer download URL for a
+	// specific release tag.
+	InstallerURLFormat = "https://github.com/utmstack/UTMStack/releases/download/%s/installer"
+
 	SSHReconnectAttempts = 30
 	SSHReconnectDelay    = 10 * time.Second
 	PostInstallWaitTime  = 60 * time.Second
@@ -29,21 +38,45 @@ type Upgrader struct {
 	executor    remote.CommandExecutor
 	totalTables int
 	isLocal     bool
+	// installerVersion is the UTMStack release tag whose installer binary is
+	// downloaded and run. Empty means the default version.
+	installerVersion string
 }
 
 func New(sourceCfg domain.InstanceConfig, databases []domain.DatabaseSource, backupFile string) *Upgrader {
+	return NewWithInstallerVersion(sourceCfg, databases, backupFile, "")
+}
+
+// NewWithInstallerVersion is like New but pins the installer release to
+// version (a tag such as "v11.3.2"). An empty version selects the default.
+func NewWithInstallerVersion(sourceCfg domain.InstanceConfig, databases []domain.DatabaseSource, backupFile string, version string) *Upgrader {
 	totalTables := 0
 	for _, db := range databases {
 		totalTables += len(db.Tables)
 	}
 
 	return &Upgrader{
-		sourceCfg:   sourceCfg,
-		databases:   databases,
-		backupFile:  backupFile,
-		totalTables: totalTables,
-		isLocal:     remote.IsLocalhost(sourceCfg.Host),
+		sourceCfg:        sourceCfg,
+		databases:        databases,
+		backupFile:       backupFile,
+		totalTables:      totalTables,
+		isLocal:          remote.IsLocalhost(sourceCfg.Host),
+		installerVersion: version,
 	}
+}
+
+// InstallerVersion returns the resolved installer release tag: the one chosen
+// at construction, or the default when none was given.
+func (u *Upgrader) InstallerVersion() string {
+	if u.installerVersion == "" {
+		return DefaultInstallerVersion
+	}
+	return u.installerVersion
+}
+
+// InstallerURL returns the download URL for the resolved installer version.
+func (u *Upgrader) InstallerURL() string {
+	return fmt.Sprintf(InstallerURLFormat, u.InstallerVersion())
 }
 
 func (u *Upgrader) RunUpgrade() error {

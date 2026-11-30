@@ -137,6 +137,29 @@ sudo ./utmstack_migration_tool import --config config.yaml --input backup.yml
 
 ---
 
+## Choosing the V11 installer version
+
+`upgrade` downloads the UTMStack installer and installs V11 on the server.
+By default it installs a **pinned** release — currently **`v11.3.2`** — not
+the repo's `latest`. That pin matters: UTMStack's `releases/latest` has moved
+on to **V12**, which is not the target of this V10 → V11 tool, so following
+`latest` would install the wrong major version.
+
+To install a different release, pass its tag explicitly:
+
+```bash
+sudo ./utmstack_migration_tool upgrade --installer-version v11.3.2
+```
+
+The tag is validated before the upgrade starts: it must be a dotted release
+tag such as `v11.3.2` (the leading `v` is optional). Anything else — `latest`,
+a path, or shell metacharacters — is rejected up front.
+
+> Mode C (`migrate`) does **not** download an installer; you point it at an
+> already-running V11 server, so this flag only applies to `upgrade`.
+
+---
+
 ## A few things to know
 
 - **Always run `prepare-agents` first.** The `upgrade` and `migrate` commands
