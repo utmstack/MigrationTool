@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,9 +19,10 @@ import (
 )
 
 var (
-	upgradeConfigFile     string
-	upgradeBackupFile     string
-	upgradeSkipAgentCheck bool
+	upgradeConfigFile       string
+	upgradeBackupFile       string
+	upgradeSkipAgentCheck   bool
+	upgradeInstallerVersion string
 )
 
 var errUserCancelled = errors.New("cancelled by user")
@@ -35,11 +38,12 @@ When run locally (without --config), the tool auto-detects PostgreSQL
 credentials from compose.yml and executes commands directly.
 
 For remote upgrades, provide a config file with SSH credentials.`,
-	Example: `  # Local upgrade (run this ON the V10 instance)
-  utmstack_migration_tool upgrade
-
-  # Remote upgrade (requires SSH credentials in config)
-  utmstack_migration_tool upgrade --config config.yaml`,
+	Example: "  # Local upgrade (run this ON the V10 instance)\n" +
+		"  utmstack_migration_tool upgrade\n\n" +
+		"  # Remote upgrade (requires SSH credentials in config)\n" +
+		"  utmstack_migration_tool upgrade --config config.yaml\n\n" +
+		"  # Pin the installer release (default: " + upgrade.DefaultInstallerVersion + ")\n" +
+		"  utmstack_migration_tool upgrade --installer-version " + upgrade.DefaultInstallerVersion,
 	RunE: runUpgrade,
 }
 
@@ -48,6 +52,8 @@ func init() {
 	upgradeCmd.Flags().StringVar(&upgradeBackupFile, "data-file", "", "Custom data file name (default: utmstack-upgrade-YYYYMMDD-HHMMSS.yml)")
 	upgradeCmd.Flags().BoolVar(&upgradeSkipAgentCheck, "skip-agent-check", false,
 		"Skip the prepare-agents state DB check (use only if you know what you are doing)")
+	upgradeCmd.Flags().StringVar(&upgradeInstallerVersion, "installer-version", "",
+		"UTMStack release tag to install (e.g. v11.3.2). Default: "+upgrade.DefaultInstallerVersion)
 }
 
 // ensureAgentsPrepared verifies that the operator has run `prepare-agents` before
@@ -184,14 +190,55 @@ func ensureAgentsPrepared(agentManagerHost string) error {
 	return nil
 }
 
+// installerVersionRe validates an operator-supplied UTMStack release tag. It
+// allows an optional leading "v" followed by at least two dotted numeric
+// components, which matches GitHub tag format (e.g. v11.3.2). Anything else —
+// spaces, slashes, semicolons, command separators — is rejected before it can
+// reach the download shell command.
+var installerVersionRe = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)+$`)
+
+// normalizeInstallerVersion validates and canonicalizes the operator-supplied
+// installer version. An empty value returns "" so the caller falls back to the
+// default. A valid value is returned normalized to the "vX.Y.Z" form used in
+// GitHub release tags. Any other value is an error.
+func normalizeInstallerVersion(v string) (string, error) {
+	if strings.TrimSpace(v) == "" {
+		return "", nil
+	}
+	trimmed := strings.TrimSpace(v)
+	if !installerVersionRe.MatchString(trimmed) {
+		return "", fmt.Errorf("invalid --installer-version %q: expected a release tag such as v11.3.2", trimmed)
+	}
+	if !strings.HasPrefix(trimmed, "v") {
+		trimmed = "v" + trimmed
+	}
+	return trimmed, nil
+}
+
+// installerDisplay renders the resolved version for the config summary: the
+// explicit value, or the default marked as such.
+func installerDisplay(version string) string {
+	if version == "" {
+		return upgrade.DefaultInstallerVersion + " (default)"
+	}
+	return version
+}
+
 func runUpgrade(cmd *cobra.Command, args []string) error {
 	ui.Header("UTMStack Upgrade — V10 to V11")
+
+	// Validate the operator-supplied installer version up front so a bad value
+	// aborts before any connection or destructive step.
+	installerVersion, err := normalizeInstallerVersion(upgradeInstallerVersion)
+	if err != nil {
+		ui.Error(err.Error())
+		return err
+	}
 
 	// Load config FIRST — ensureAgentsPrepared needs the AgentManager host to
 	// validate that the state DB belongs to this installation and to inspect
 	// per-agent state.
 	var cfg *domain.MigrationConfig
-	var err error
 
 	if upgradeConfigFile != "" {
 		ui.Step(1, 2, "Loading configuration from file")
@@ -244,16 +291,17 @@ func runUpgrade(cmd *cobra.Command, args []string) error {
 	}
 
 	ui.SummaryOrdered("Configuration",
-		[]string{"Instance", "Mode", "User", "Data File"},
+		[]string{"Instance", "Mode", "User", "Installer", "Data File"},
 		map[string]string{
 			"Instance":  cfg.Source.Host,
 			"Mode":      mode,
 			"User":      cfg.Source.SSHUser,
+			"Installer": installerDisplay(installerVersion),
 			"Data File": absBackupFile,
 		})
 
 	ui.Step(2, 2, "Starting upgrade process")
-	upgrader := upgrade.New(cfg.Source, cfg.Databases, backupFile)
+	upgrader := upgrade.NewWithInstallerVersion(cfg.Source, cfg.Databases, backupFile, installerVersion)
 
 	if err := upgrader.RunUpgrade(); err != nil {
 		ui.FinalError("Upgrade failed")
